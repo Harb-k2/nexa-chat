@@ -43,6 +43,13 @@
       "when": 1787353032661,
       "tag": "0005_lively_swordsman",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "5",
+      "when": 1787353456525,
+      "tag": "0006_rare_stick",
+      "breakpoints": true
     }
   ]
 }

@@ -55,6 +55,7 @@ export const conversationMembers = mysqlTable("conversation_members", {
   userId: int("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
   role: mysqlEnum("role", ["owner", "admin", "member"]).default("member").notNull(),
   mutedUntil: timestamp("mutedUntil"),
+  readReceiptPreference: mysqlEnum("readReceiptPreference", ["inherit", "enabled", "disabled"]).default("inherit").notNull(),
   lastReadMessageId: int("lastReadMessageId"),
   joinedAt: timestamp("joinedAt").defaultNow().notNull(),
 }, (table) => [

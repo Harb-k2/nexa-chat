@@ -31,6 +31,8 @@ export default function ChatScreen() {
   const deviceQuery = trpc.e2ee.conversationDevices.useQuery({ conversationId }, { enabled: Boolean(profile.id && conversationId && identity) });
   const messagesQuery = trpc.e2ee.list.useQuery({ conversationId, deviceId: identity?.deviceId ?? "00000000-0000-4000-8000-000000000000" }, { enabled: Boolean(profile.id && conversationId && identity) });
   const sendEncrypted = trpc.e2ee.send.useMutation({ onSuccess: () => void messagesQuery.refetch() });
+  const utils = trpc.useUtils();
+  const updateConversationReceipts = trpc.conversations.readReceipts.useMutation({ onSuccess: () => void utils.conversations.list.invalidate() });
   const markDelivered = trpc.e2ee.markDelivered.useMutation();
   const markRead = trpc.e2ee.markRead.useMutation();
   const receiptCursor = useRef(0);
@@ -74,6 +76,7 @@ export default function ChatScreen() {
   const other = otherId ? getParticipant(otherId) : undefined;
   const online = !!other && "presence" in other && other.presence === "online";
   const subtitle = conversation.kind === "group" ? `${conversation.participantIds.length} أعضاء` : online ? "متصل الآن" : "محادثة مشفرة";
+  const receiptSubtitle = conversation.readReceiptPreference === "disabled" ? "إيصالات القراءة موقفة لهذه المحادثة" : subtitle;
   const typers = typingUserIds(conversationId).filter((userId) => String(userId) !== profile.id).map((userId) => getParticipant(String(userId))?.name ?? "أحد المشاركين");
 
   const handleSend = async () => {
@@ -86,6 +89,13 @@ export default function ChatScreen() {
   };
   const handleLongPress = (message: ChatMessage) => Alert.alert("إدارة الرسالة", "يمكنك الرد على الرسائل المشفرة. يُعطّل تعديل النص المشفر في هذه المرحلة.", [
     { text: "رد", onPress: () => setReplyTo(message) },
+    { text: "إلغاء", style: "cancel" },
+  ]);
+  const updateReadReceiptPreference = (preference: "inherit" | "enabled" | "disabled") => void updateConversationReceipts.mutateAsync({ conversationId, preference }).catch(() => Alert.alert("تعذر حفظ الإعداد", "تحقق من الاتصال ثم حاول مرة أخرى."));
+  const showConversationOptions = () => Alert.alert("إعدادات المحادثة", "تؤثر هذه الخيارات في هذه المحادثة فقط.", [
+    { text: conversation.isMuted ? "تشغيل التنبيهات" : "كتم التنبيهات", onPress: () => void toggleMute(id) },
+    { text: conversation.readReceiptPreference === "disabled" ? "تفعيل إيصالات القراءة" : "تعطيل إيصالات القراءة", onPress: () => updateReadReceiptPreference(conversation.readReceiptPreference === "disabled" ? "enabled" : "disabled") },
+    ...(conversation.readReceiptPreference !== "inherit" ? [{ text: "استخدام إعداد الخصوصية العام", onPress: () => updateReadReceiptPreference("inherit") }] : []),
     { text: "إلغاء", style: "cancel" },
   ]);
   const sendAttachment = async (asset: { uri: string; name: string; mimeType: string; sizeBytes: number; kind: SecureAttachment["kind"] }) => {
@@ -129,9 +139,9 @@ export default function ChatScreen() {
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <View style={styles.header}>
         <IconButton icon="arrow-forward" label="العودة" onPress={() => router.back()} />
-        <View style={styles.identity}><Avatar name={title} color={conversation.avatarColor} size={38} online={online} /><View style={styles.identityText}><Text numberOfLines={1} style={styles.chatTitle}>{title}</Text><Text numberOfLines={1} style={[styles.chatSubtitle, online && styles.online]}>{subtitle}</Text></View></View>
+        <View style={styles.identity}><Avatar name={title} color={conversation.avatarColor} size={38} online={online} /><View style={styles.identityText}><Text numberOfLines={1} style={styles.chatTitle}>{title}</Text><Text numberOfLines={1} style={[styles.chatSubtitle, online && styles.online]}>{receiptSubtitle}</Text></View></View>
         <ConnectionBadge status={connectionStatus} compact />
-        <IconButton icon={conversation.isMuted ? "notifications-off" : "more-vert"} label="إعدادات المحادثة" onPress={() => void toggleMute(id)} color={conversation.isMuted ? nexaColors.slate : nexaColors.ink} />
+        <IconButton icon={conversation.isMuted ? "notifications-off" : "more-vert"} label="إعدادات المحادثة" onPress={showConversationOptions} color={conversation.isMuted ? nexaColors.slate : nexaColors.ink} />
       </View>
       <FlatList data={messages} keyExtractor={(item) => item.id} renderItem={({ item }) => <MessageBubble message={item} reply={item.replyTo ? messages.find((row) => row.id === item.replyTo) : undefined} onLongPress={() => handleLongPress(item)} onOpenAttachment={() => item.secureAttachment && void openAttachment(item.secureAttachment)} mine={item.senderId === profile.id} />} contentContainerStyle={styles.messages} showsVerticalScrollIndicator={false} ListHeaderComponent={<View style={styles.encryption}><MaterialIcons name="lock" size={15} color="#166534" /><Text style={styles.encryptionText}>{identity ? "تُشفّر الرسائل والمرفقات على جهازك وتُرسل كبيانات مشفّرة فقط." : "يتم تجهيز هوية التشفير لهذا الجهاز…"}</Text></View>} ListEmptyComponent={messagesQuery.isLoading ? <View style={styles.empty}><LoadingPulse label="يتم تحميل الرسائل المشفرة…" /></View> : <View style={styles.empty}><Text style={styles.emptyText}>لا توجد رسائل مشفرة بعد.</Text></View>} ListFooterComponent={typers.length ? <View style={styles.typing}><ActivityIndicator size="small" color={nexaColors.blue} /><Text style={styles.typingText}>{typers[0]} {typers.length > 1 ? "وآخرون" : ""} يكتب الآن…</Text></View> : null} />
       {replyTo ? <View style={styles.replyBar}><Text numberOfLines={1} style={styles.replyBarText}>رد على: {replyTo.text}</Text><IconButton icon="close" label="إلغاء الرد" onPress={() => setReplyTo(null)} /></View> : null}

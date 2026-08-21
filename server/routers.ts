@@ -5,7 +5,7 @@ import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
 import { systemRouter } from "./_core/systemRouter";
 import * as db from "./db";
 import { publishConversationEvent } from "./realtime";
-import { createGroupSchema, deviceRegistrationSchema, encryptedMessageSchema, privacyUpdateSchema, profileUpdateSchema, sendMessageSchema } from "./schemas";
+import { conversationReadReceiptSchema, createGroupSchema, deviceRegistrationSchema, encryptedMessageSchema, privacyUpdateSchema, profileUpdateSchema, sendMessageSchema } from "./schemas";
 
 const idSchema = z.object({ id: z.number().int().positive() });
 
@@ -38,6 +38,8 @@ export const appRouter = router({
       .mutation(({ ctx, input }) => db.createGroupConversation(ctx.user.id, input)),
     mute: protectedProcedure.input(z.object({ conversationId: z.number().int().positive(), mutedUntil: z.date().nullable() }))
       .mutation(({ ctx, input }) => db.setConversationMuted(ctx.user.id, input.conversationId, input.mutedUntil)),
+    readReceipts: protectedProcedure.input(conversationReadReceiptSchema)
+      .mutation(({ ctx, input }) => db.setConversationReadReceiptPreference(ctx.user.id, input)),
   }),
   messages: router({
     markRead: protectedProcedure.input(z.object({ conversationId: z.number().int().positive(), messageId: z.number().int().positive() }))

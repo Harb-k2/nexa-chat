@@ -8,7 +8,7 @@ export type DeliveryState = "sent" | "delivered" | "read";
 export type Participant = { id: string; name: string; username: string; avatarColor: string; presence: "online" | "away" | "offline"; lastSeen: string };
 export type LocalAttachment = { id: string; kind: "image" | "video" | "file" | "audio"; uri: string; name: string; mimeType: string; sizeBytes?: number };
 export type ChatMessage = { id: string; conversationId: string; senderId: string; text: string; createdAt: string; state: DeliveryState; replyTo?: string; edited?: boolean; attachment?: LocalAttachment };
-export type Conversation = { id: string; kind: ConversationKind; title?: string; participantIds: string[]; avatarColor: string; updatedAt: string; isMuted: boolean; unreadCount: number; lastPreview: string };
+export type Conversation = { id: string; kind: ConversationKind; title?: string; participantIds: string[]; avatarColor: string; updatedAt: string; isMuted: boolean; readReceiptPreference: "inherit" | "enabled" | "disabled"; unreadCount: number; lastPreview: string };
 export type Profile = { id: string; name: string; username: string; bio: string; avatarColor: string };
 export type PrivacyPreferences = { readReceipts: boolean; lastSeen: "everyone" | "contacts" | "nobody"; profilePhoto: "everyone" | "contacts" | "nobody" };
 
@@ -49,7 +49,7 @@ export function NexaProvider({ children }: PropsWithChildren) {
   const conversations = useMemo<Conversation[]>(() => (conversationsQuery.data ?? []).map((item) => ({
     id: String(item.id), kind: item.type === "group" ? "group" : "private", title: item.type === "group" ? (item.title ?? "مجموعة Nexa") : undefined,
     participantIds: item.members.map((member) => String(member.id)), avatarColor: colorForId(String(item.id)), updatedAt: item.lastMessageAt.toISOString(),
-    isMuted: Boolean(item.mutedUntil && new Date(item.mutedUntil).getTime() > Date.now()), unreadCount: 0,
+    isMuted: Boolean(item.mutedUntil && new Date(item.mutedUntil).getTime() > Date.now()), readReceiptPreference: item.readReceiptPreference, unreadCount: 0,
     lastPreview: item.lastMessage ? (item.lastMessage.content || "رسالة مشفرة") : "لا توجد رسائل بعد",
   })), [conversationsQuery.data]);
   const contacts = useMemo<Participant[]>(() => {

@@ -1,0 +1,1 @@
+ALTER TABLE `conversation_members` ADD `readReceiptPreference` enum('inherit','enabled','disabled') DEFAULT 'inherit' NOT NULL;

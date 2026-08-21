@@ -12,7 +12,7 @@ import {
   userBlocks,
   users,
 } from "../drizzle/schema";
-import type { CreateGroupInput, DeviceRegistrationInput, EncryptedMessageInput, PrivacyUpdateInput, ProfileUpdateInput, SendMessageInput } from "./schemas";
+import type { ConversationReadReceiptInput, CreateGroupInput, DeviceRegistrationInput, EncryptedMessageInput, PrivacyUpdateInput, ProfileUpdateInput, SendMessageInput } from "./schemas";
 import { ENV } from "./_core/env";
 import { storageCreateEncryptedUpload } from "./storage";
 
@@ -157,6 +157,7 @@ export async function listConversationSummaries(userId: number) {
       avatarUrl: conversations.avatarUrl,
       lastMessageAt: conversations.lastMessageAt,
       mutedUntil: conversationMembers.mutedUntil,
+      readReceiptPreference: conversationMembers.readReceiptPreference,
       lastReadMessageId: conversationMembers.lastReadMessageId,
     })
     .from(conversationMembers)
@@ -195,6 +196,7 @@ export async function getConversation(userId: number, conversationId: number) {
       availability: users.availability,
       role: conversationMembers.role,
       mutedUntil: conversationMembers.mutedUntil,
+      readReceiptPreference: conversationMembers.readReceiptPreference,
     })
     .from(conversationMembers)
     .innerJoin(users, eq(conversationMembers.userId, users.id))
@@ -330,7 +332,10 @@ export async function markConversationRead(userId: number, conversationId: numbe
     .where(eq(messages.conversationId, conversationId));
   const eligibleMessageIds = conversationMessages.filter((entry) => entry.id <= messageId).map((entry) => entry.id);
   const [reader] = await db.select({ readReceipts: users.readReceipts }).from(users).where(eq(users.id, userId)).limit(1);
-  if (eligibleMessageIds.length && reader?.readReceipts) {
+  const [membership] = await db.select({ readReceiptPreference: conversationMembers.readReceiptPreference }).from(conversationMembers)
+    .where(and(eq(conversationMembers.userId, userId), eq(conversationMembers.conversationId, conversationId))).limit(1);
+  const allowReadReceipts = membership?.readReceiptPreference === "enabled" || (membership?.readReceiptPreference !== "disabled" && reader?.readReceipts);
+  if (eligibleMessageIds.length && allowReadReceipts) {
     await db.update(messageReceipts).set({ readAt: new Date() })
       .where(and(
         eq(messageReceipts.userId, userId),
@@ -339,6 +344,14 @@ export async function markConversationRead(userId: number, conversationId: numbe
       ));
   }
   return { success: true };
+}
+
+export async function setConversationReadReceiptPreference(userId: number, input: ConversationReadReceiptInput) {
+  if (!(await isMember(userId, input.conversationId))) throw new Error("لا تملك صلاحية ضبط هذه المحادثة.");
+  const db = await requireDb();
+  await db.update(conversationMembers).set({ readReceiptPreference: input.preference })
+    .where(and(eq(conversationMembers.userId, userId), eq(conversationMembers.conversationId, input.conversationId)));
+  return { preference: input.preference };
 }
 
 export async function markConversationDelivered(userId: number, conversationId: number, messageId: number) {

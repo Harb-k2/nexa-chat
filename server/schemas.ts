@@ -20,6 +20,11 @@ export const privacyUpdateSchema = z.object({
   profilePhotoVisibility: z.enum(["everyone", "contacts", "nobody"]).optional(),
 });
 
+export const conversationReadReceiptSchema = z.object({
+  conversationId: z.number().int().positive(),
+  preference: z.enum(["inherit", "enabled", "disabled"]),
+});
+
 export const messageTypeSchema = z.enum(["text", "image", "video", "file", "audio", "system"]);
 
 export const sendMessageSchema = z.object({
@@ -69,6 +74,7 @@ export const encryptedMessageSchema = z.object({
 
 export type ProfileUpdateInput = z.infer<typeof profileUpdateSchema>;
 export type PrivacyUpdateInput = z.infer<typeof privacyUpdateSchema>;
+export type ConversationReadReceiptInput = z.infer<typeof conversationReadReceiptSchema>;
 export type SendMessageInput = z.infer<typeof sendMessageSchema>;
 export type CreateGroupInput = z.infer<typeof createGroupSchema>;
 export type DeviceRegistrationInput = z.infer<typeof deviceRegistrationSchema>;
