@@ -40,6 +40,8 @@ export const appRouter = router({
       .mutation(({ ctx, input }) => db.setConversationMuted(ctx.user.id, input.conversationId, input.mutedUntil)),
     readReceipts: protectedProcedure.input(conversationReadReceiptSchema)
       .mutation(({ ctx, input }) => db.setConversationReadReceiptPreference(ctx.user.id, input)),
+    disappearingMessages: protectedProcedure.input(z.object({ conversationId: z.number().int().positive(), seconds: z.union([z.literal(0), z.literal(3600), z.literal(86400), z.literal(604800), z.literal(2592000)]) }))
+      .mutation(({ ctx, input }) => db.setConversationDisappearingDuration(ctx.user.id, input.conversationId, input.seconds)),
   }),
   messages: router({
     markRead: protectedProcedure.input(z.object({ conversationId: z.number().int().positive(), messageId: z.number().int().positive() }))

@@ -45,6 +45,7 @@ export const conversations = mysqlTable("conversations", {
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
   lastMessageAt: timestamp("lastMessageAt").defaultNow().notNull(),
+  disappearingMessageSeconds: int("disappearingMessageSeconds").default(0).notNull(),
 }, (table) => [
   index("conversations_last_message_idx").on(table.lastMessageAt),
 ]);
@@ -74,6 +75,7 @@ export const messages = mysqlTable("messages", {
   forwardedFromMessageId: int("forwardedFromMessageId"),
   editedAt: timestamp("editedAt"),
   deletedAt: timestamp("deletedAt"),
+  expiresAt: timestamp("expiresAt"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 }, (table) => [

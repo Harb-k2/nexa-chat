@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, like, ne, or } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, like, lt, ne, or } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import {
   attachments,
@@ -156,6 +156,7 @@ export async function listConversationSummaries(userId: number) {
       title: conversations.title,
       avatarUrl: conversations.avatarUrl,
       lastMessageAt: conversations.lastMessageAt,
+      disappearingMessageSeconds: conversations.disappearingMessageSeconds,
       mutedUntil: conversationMembers.mutedUntil,
       readReceiptPreference: conversationMembers.readReceiptPreference,
       lastReadMessageId: conversationMembers.lastReadMessageId,
@@ -202,6 +203,18 @@ export async function getConversation(userId: number, conversationId: number) {
     .innerJoin(users, eq(conversationMembers.userId, users.id))
     .where(eq(conversationMembers.conversationId, conversationId));
   return { ...conversation, members };
+}
+
+export async function setConversationDisappearingDuration(userId: number, conversationId: number, seconds: number) {
+  if (!(await isMember(userId, conversationId))) throw new Error("لا تملك صلاحية ضبط هذه المحادثة.");
+  const db = await requireDb();
+  const [conversation] = await db.select({ type: conversations.type }).from(conversations).where(eq(conversations.id, conversationId)).limit(1);
+  const [membership] = await db.select({ role: conversationMembers.role }).from(conversationMembers)
+    .where(and(eq(conversationMembers.userId, userId), eq(conversationMembers.conversationId, conversationId))).limit(1);
+  if (!conversation || !membership) throw new Error("المحادثة غير متاحة.");
+  if (conversation.type === "group" && membership.role === "member") throw new Error("يمكن للمشرفين فقط تغيير مدة اختفاء رسائل المجموعة.");
+  await db.update(conversations).set({ disappearingMessageSeconds: seconds, updatedAt: new Date() }).where(eq(conversations.id, conversationId));
+  return { seconds };
 }
 
 export async function listMessages(userId: number, conversationId: number, limit = 50) {
@@ -466,6 +479,8 @@ export async function sendEncryptedMessage(userId: number, input: EncryptedMessa
   if (suppliedIds.size !== input.envelopes.length || [...expectedIds].some((deviceId) => !suppliedIds.has(deviceId))) {
     throw new Error("يلزم تشفير الرسالة لكل الأجهزة النشطة في المحادثة.");
   }
+  const [conversation] = await db.select({ disappearingMessageSeconds: conversations.disappearingMessageSeconds }).from(conversations).where(eq(conversations.id, input.conversationId)).limit(1);
+  const expiresAt = conversation?.disappearingMessageSeconds ? new Date(Date.now() + conversation.disappearingMessageSeconds * 1000) : null;
   const created = await db.insert(messages).values({
     conversationId: input.conversationId,
     senderId: userId,
@@ -473,6 +488,7 @@ export async function sendEncryptedMessage(userId: number, input: EncryptedMessa
     content: "",
     encryptionScheme: "nexa_box_v1",
     replyToId: input.replyToId ?? null,
+    expiresAt,
   });
   const messageId = asInsertId(created);
   await db.insert(encryptedMessageEnvelopes).values(input.envelopes.map((envelope) => ({
@@ -493,6 +509,7 @@ export async function sendEncryptedMessage(userId: number, input: EncryptedMessa
 export async function listEncryptedMessages(userId: number, conversationId: number, deviceId: string, limit = 50) {
   if (!(await isMember(userId, conversationId))) throw new Error("لا تملك صلاحية الوصول لهذه المحادثة.");
   const db = await requireDb();
+  await db.delete(messages).where(and(eq(messages.conversationId, conversationId), lt(messages.expiresAt, new Date())));
   const [device] = await db.select({ userId: deviceKeys.userId }).from(deviceKeys)
     .where(and(eq(deviceKeys.deviceId, deviceId), isNull(deviceKeys.revokedAt))).limit(1);
   if (!device || device.userId !== userId) throw new Error("الجهاز المطلوب لا ينتمي إلى هذه الجلسة.");
@@ -505,6 +522,7 @@ export async function listEncryptedMessages(userId: number, conversationId: numb
     type: messages.type,
     replyToId: messages.replyToId,
     editedAt: messages.editedAt,
+    expiresAt: messages.expiresAt,
     createdAt: messages.createdAt,
     nonce: encryptedMessageEnvelopes.nonce,
     ciphertext: encryptedMessageEnvelopes.ciphertext,
@@ -519,6 +537,7 @@ export async function listEncryptedMessages(userId: number, conversationId: numb
       eq(messages.conversationId, conversationId),
       eq(messages.encryptionScheme, "nexa_box_v1"),
       isNull(messages.deletedAt),
+      or(isNull(messages.expiresAt), gt(messages.expiresAt, new Date())),
     )).orderBy(desc(messages.createdAt)).limit(limit);
   const messageIds = rows.map((row) => row.id);
   const receiptRows = messageIds.length ? await db.select({ messageId: messageReceipts.messageId, deliveredAt: messageReceipts.deliveredAt, readAt: messageReceipts.readAt })
