@@ -1,48 +1,109 @@
-import { ScrollView, Text, View, TouchableOpacity } from "react-native";
-
+import MaterialIcons from "@expo/vector-icons/MaterialIcons";
+import { router, type Href } from "expo-router";
+import { useMemo, useState } from "react";
+import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Avatar, IconButton, nexaColors, Notice, SectionLabel } from "@/components/nexa-primitives";
 import { ScreenContainer } from "@/components/screen-container";
+import { relativeTime, useNexa, type Conversation } from "@/lib/nexa-store";
 
-/**
- * Home Screen - NativeWind Example
- *
- * This template uses NativeWind (Tailwind CSS for React Native).
- * You can use familiar Tailwind classes directly in className props.
- *
- * Key patterns:
- * - Use `className` instead of `style` for most styling
- * - Theme colors: use tokens directly (bg-background, text-foreground, bg-primary, etc.); no dark: prefix needed
- * - Responsive: standard Tailwind breakpoints work on web
- * - Custom colors defined in tailwind.config.js
- */
-export default function HomeScreen() {
+function ConversationRow({ conversation }: { conversation: Conversation }) {
+  const { getConversationTitle, getMessages, getParticipant, toggleMute } = useNexa();
+  const title = getConversationTitle(conversation);
+  const messages = getMessages(conversation.id);
+  const latest = messages[messages.length - 1];
+  const otherId = conversation.participantIds.find((id) => id !== "me");
+  const other = otherId ? getParticipant(otherId) : undefined;
+  const preview = latest ? latest.text : "لا توجد رسائل بعد";
+
   return (
-    <ScreenContainer className="p-6">
-      <ScrollView contentContainerStyle={{ flexGrow: 1 }}>
-        <View className="flex-1 gap-8">
-          {/* Hero Section */}
-          <View className="items-center gap-2">
-            <Text className="text-4xl font-bold text-foreground">Welcome</Text>
-            <Text className="text-base text-muted text-center">
-              Edit app/(tabs)/index.tsx to get started
-            </Text>
-          </View>
-
-          {/* Example Card */}
-          <View className="w-full max-w-sm self-center bg-surface rounded-2xl p-6 shadow-sm border border-border">
-            <Text className="text-lg font-semibold text-foreground mb-2">NativeWind Ready</Text>
-            <Text className="text-sm text-muted leading-relaxed">
-              Use Tailwind CSS classes directly in your React Native components.
-            </Text>
-          </View>
-
-          {/* Example Button */}
-          <View className="items-center">
-            <TouchableOpacity className="bg-primary px-6 py-3 rounded-full active:opacity-80">
-              <Text className="text-background font-semibold">Get Started</Text>
-            </TouchableOpacity>
-          </View>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`فتح محادثة ${title}`}
+      onPress={() => router.push(`/chat/${conversation.id}` as Href)}
+      style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+    >
+      <Avatar name={title} color={conversation.avatarColor} online={conversation.kind === "private" && !!other && "presence" in other && other.presence === "online"} />
+      <View style={styles.rowBody}>
+        <View style={styles.rowTop}>
+          <Text numberOfLines={1} style={[styles.title, conversation.unreadCount > 0 && styles.titleUnread]}>{title}</Text>
+          <Text style={[styles.time, conversation.unreadCount > 0 && styles.timeUnread]}>{relativeTime(conversation.updatedAt)}</Text>
         </View>
-      </ScrollView>
+        <View style={styles.rowBottom}>
+          <Text numberOfLines={1} style={[styles.preview, conversation.unreadCount > 0 && styles.previewUnread]}>{preview}</Text>
+          {conversation.unreadCount > 0 ? <View style={styles.badge}><Text style={styles.badgeText}>{conversation.unreadCount}</Text></View> : conversation.isMuted ? <Pressable onPress={(event) => { event.stopPropagation(); toggleMute(conversation.id); }} style={styles.muteHit}><MaterialIcons name="notifications-off" size={17} color={nexaColors.slate} /></Pressable> : null}
+        </View>
+      </View>
+    </Pressable>
+  );
+}
+
+export default function ChatsScreen() {
+  const { conversations, isReady } = useNexa();
+  const [query, setQuery] = useState("");
+  const insets = useSafeAreaInsets();
+  const filtered = useMemo(() => conversations.filter((conversation) => conversation.title?.includes(query.trim()) || !query.trim()), [conversations, query]);
+
+  if (!isReady) return <ScreenContainer><View style={styles.loading}><ActivityIndicator color={nexaColors.blue} /><Text style={styles.loadingText}>يتم تجهيز محادثاتك…</Text></View></ScreenContainer>;
+
+  return (
+    <ScreenContainer edges={["top", "left", "right"]}>
+      <View style={styles.header}>
+        <View><Text style={styles.eyebrow}>NEXA CHAT</Text><Text style={styles.heading}>المحادثات</Text></View>
+        <View style={styles.headerActions}>
+          <IconButton icon="edit-square" label="بدء محادثة" onPress={() => router.push("/new-chat" as Href)} color={nexaColors.blue} />
+          <IconButton icon="more-horiz" label="خيارات المحادثات" onPress={() => router.push("/settings" as Href)} />
+        </View>
+      </View>
+      <View style={styles.searchWrap}>
+        <MaterialIcons name="search" size={20} color={nexaColors.slate} />
+        <TextInput value={query} onChangeText={setQuery} placeholder="ابحث في محادثاتك" placeholderTextColor="#94A3B8" style={styles.search} textAlign="right" returnKeyType="search" />
+      </View>
+      <Notice icon="verified-user">معاينة Nexa تحفظ تغييراتك على هذا الجهاز إلى حين ربط حسابك بالخدمة.</Notice>
+      <SectionLabel>كل المحادثات</SectionLabel>
+      <FlatList
+        data={filtered}
+        keyExtractor={(item) => item.id}
+        renderItem={({ item }) => <ConversationRow conversation={item} />}
+        contentContainerStyle={[styles.list, { paddingBottom: 110 + insets.bottom }]}
+        showsVerticalScrollIndicator={false}
+        ListEmptyComponent={<View style={styles.empty}><MaterialIcons name="forum" size={42} color="#94A3B8" /><Text style={styles.emptyTitle}>لا توجد نتائج</Text><Text style={styles.emptyText}>جرّب اسمًا آخر أو ابدأ محادثة جديدة.</Text></View>}
+      />
+      <Pressable onPress={() => router.push("/new-chat" as Href)} style={({ pressed }) => [styles.fab, { bottom: 22 + insets.bottom }, pressed && styles.fabPressed]} accessibilityRole="button" accessibilityLabel="بدء محادثة جديدة">
+        <MaterialIcons name="edit" size={22} color="#FFFFFF" /><Text style={styles.fabText}>محادثة جديدة</Text>
+      </Pressable>
     </ScreenContainer>
   );
 }
+
+const styles = StyleSheet.create({
+  header: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 14, flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  eyebrow: { color: nexaColors.blue, fontSize: 11, fontWeight: "900", letterSpacing: 1.3, textAlign: "right" },
+  heading: { color: nexaColors.navy, fontSize: 30, lineHeight: 37, fontWeight: "800", textAlign: "right" },
+  headerActions: { flexDirection: "row", gap: 2 },
+  searchWrap: { height: 46, flexDirection: "row-reverse", alignItems: "center", gap: 9, marginHorizontal: 20, marginBottom: 8, paddingHorizontal: 13, borderRadius: 15, borderWidth: 1, borderColor: nexaColors.border, backgroundColor: "#F8FAFC" },
+  search: { flex: 1, height: "100%", color: nexaColors.ink, fontSize: 15 },
+  list: { paddingTop: 4 },
+  row: { minHeight: 74, paddingHorizontal: 20, paddingVertical: 10, flexDirection: "row-reverse", alignItems: "center", gap: 12 },
+  rowPressed: { backgroundColor: "#F8FAFC", opacity: 0.9 },
+  rowBody: { flex: 1, gap: 5, minWidth: 0 },
+  rowTop: { flexDirection: "row-reverse", justifyContent: "space-between", alignItems: "center", gap: 8 },
+  title: { flex: 1, color: nexaColors.ink, fontSize: 16, fontWeight: "700", textAlign: "right" },
+  titleUnread: { fontWeight: "900" },
+  time: { color: "#94A3B8", fontSize: 11, fontWeight: "600" },
+  timeUnread: { color: nexaColors.blue },
+  rowBottom: { flexDirection: "row-reverse", alignItems: "center", gap: 8 },
+  preview: { flex: 1, color: nexaColors.slate, fontSize: 13, textAlign: "right" },
+  previewUnread: { color: "#475569", fontWeight: "700" },
+  badge: { minWidth: 20, height: 20, paddingHorizontal: 5, alignItems: "center", justifyContent: "center", borderRadius: 10, backgroundColor: nexaColors.blue },
+  badgeText: { color: "#FFFFFF", fontSize: 11, fontWeight: "800" },
+  muteHit: { padding: 4 },
+  fab: { position: "absolute", right: 20, height: 50, paddingHorizontal: 18, flexDirection: "row", alignItems: "center", gap: 8, borderRadius: 25, backgroundColor: nexaColors.blue, shadowColor: "#1E3A8A", shadowOpacity: 0.23, shadowRadius: 10, shadowOffset: { width: 0, height: 5 }, elevation: 4 },
+  fabPressed: { opacity: 0.9, transform: [{ scale: 0.97 }] },
+  fabText: { color: "#FFFFFF", fontSize: 14, fontWeight: "800" },
+  loading: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
+  loadingText: { color: nexaColors.slate, fontSize: 14 },
+  empty: { alignItems: "center", paddingTop: 64, gap: 8 },
+  emptyTitle: { color: nexaColors.ink, fontSize: 17, fontWeight: "800" },
+  emptyText: { color: nexaColors.slate, fontSize: 13 },
+});
