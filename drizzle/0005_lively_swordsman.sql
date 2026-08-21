@@ -1,0 +1,1 @@
+ALTER TABLE `message_receipts` MODIFY COLUMN `deliveredAt` timestamp;

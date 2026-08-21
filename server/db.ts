@@ -328,14 +328,31 @@ export async function markConversationRead(userId: number, conversationId: numbe
     .where(and(eq(conversationMembers.conversationId, conversationId), eq(conversationMembers.userId, userId)));
   const conversationMessages = await db.select({ id: messages.id }).from(messages)
     .where(eq(messages.conversationId, conversationId));
-  if (conversationMessages.length) {
+  const eligibleMessageIds = conversationMessages.filter((entry) => entry.id <= messageId).map((entry) => entry.id);
+  const [reader] = await db.select({ readReceipts: users.readReceipts }).from(users).where(eq(users.id, userId)).limit(1);
+  if (eligibleMessageIds.length && reader?.readReceipts) {
     await db.update(messageReceipts).set({ readAt: new Date() })
       .where(and(
         eq(messageReceipts.userId, userId),
-        inArray(messageReceipts.messageId, conversationMessages.map((entry) => entry.id)),
+        inArray(messageReceipts.messageId, eligibleMessageIds),
         isNull(messageReceipts.readAt),
       ));
   }
+  return { success: true };
+}
+
+export async function markConversationDelivered(userId: number, conversationId: number, messageId: number) {
+  if (!(await isMember(userId, conversationId))) throw new Error("لا تملك صلاحية الوصول لهذه المحادثة.");
+  const db = await requireDb();
+  const [message] = await db.select({ conversationId: messages.conversationId }).from(messages).where(eq(messages.id, messageId)).limit(1);
+  if (!message || message.conversationId !== conversationId) throw new Error("الرسالة غير صالحة.");
+  const conversationMessages = await db.select({ id: messages.id }).from(messages).where(eq(messages.conversationId, conversationId));
+  const eligibleMessageIds = conversationMessages.filter((entry) => entry.id <= messageId).map((entry) => entry.id);
+  if (eligibleMessageIds.length) await db.update(messageReceipts).set({ deliveredAt: new Date() }).where(and(
+    eq(messageReceipts.userId, userId),
+    inArray(messageReceipts.messageId, eligibleMessageIds),
+    isNull(messageReceipts.deliveredAt),
+  ));
   return { success: true };
 }
 
@@ -490,5 +507,16 @@ export async function listEncryptedMessages(userId: number, conversationId: numb
       eq(messages.encryptionScheme, "nexa_box_v1"),
       isNull(messages.deletedAt),
     )).orderBy(desc(messages.createdAt)).limit(limit);
-  return rows.reverse();
+  const messageIds = rows.map((row) => row.id);
+  const receiptRows = messageIds.length ? await db.select({ messageId: messageReceipts.messageId, deliveredAt: messageReceipts.deliveredAt, readAt: messageReceipts.readAt })
+    .from(messageReceipts).where(inArray(messageReceipts.messageId, messageIds)) : [];
+  const receiptsByMessage = new Map<number, { recipientCount: number; deliveredCount: number; readCount: number }>();
+  for (const receipt of receiptRows) {
+    const current = receiptsByMessage.get(receipt.messageId) ?? { recipientCount: 0, deliveredCount: 0, readCount: 0 };
+    current.recipientCount += 1;
+    if (receipt.deliveredAt) current.deliveredCount += 1;
+    if (receipt.readAt) current.readCount += 1;
+    receiptsByMessage.set(receipt.messageId, current);
+  }
+  return rows.reverse().map((row) => ({ ...row, receipt: receiptsByMessage.get(row.id) ?? { recipientCount: 0, deliveredCount: 0, readCount: 0 } }));
 }

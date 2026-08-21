@@ -37,7 +37,7 @@ export function RealtimeProvider({ children }: PropsWithChildren) {
             setTyping((current) => ({ ...current, [event.conversationId!]: event.active ? [...new Set([...(current[event.conversationId!] ?? []), event.userId!])] : (current[event.conversationId!] ?? []).filter((id) => id !== event.userId) }));
             const key = `${event.conversationId}-${event.userId}`; if (typingTimers.current[key]) clearTimeout(typingTimers.current[key]); if (event.active) typingTimers.current[key] = setTimeout(() => setTyping((current) => ({ ...current, [event.conversationId!]: (current[event.conversationId!] ?? []).filter((id) => id !== event.userId) })), 3500);
           }
-          if (event.type === "message" || event.type === "typing" || event.type === "presence") { void utils.conversations.list.invalidate(); if (event.conversationId) void utils.e2ee.list.invalidate(); }
+          if (event.type === "message" || event.type === "typing" || event.type === "presence" || event.type === "receipt") { void utils.conversations.list.invalidate(); if (event.conversationId) void utils.e2ee.list.invalidate(); }
         } catch { /* malformed events are ignored */ }
       };
       socket.onerror = () => socket.close();

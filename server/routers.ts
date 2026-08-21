@@ -41,7 +41,7 @@ export const appRouter = router({
   }),
   messages: router({
     markRead: protectedProcedure.input(z.object({ conversationId: z.number().int().positive(), messageId: z.number().int().positive() }))
-      .mutation(({ ctx, input }) => db.markConversationRead(ctx.user.id, input.conversationId, input.messageId)),
+      .mutation(async ({ ctx, input }) => { const result = await db.markConversationRead(ctx.user.id, input.conversationId, input.messageId); publishConversationEvent(input.conversationId, { type: "receipt", conversationId: input.conversationId }); return result; }),
   }),
   attachments: router({
     prepare: protectedProcedure.input(z.object({ conversationId: z.number().int().positive(), sizeBytes: z.number().int().positive().max(20 * 1024 * 1024) }))
@@ -63,6 +63,10 @@ export const appRouter = router({
       }),
     list: protectedProcedure.input(z.object({ conversationId: z.number().int().positive(), deviceId: z.string().uuid(), limit: z.number().int().min(1).max(100).default(50) }))
       .query(({ ctx, input }) => db.listEncryptedMessages(ctx.user.id, input.conversationId, input.deviceId, input.limit)),
+    markRead: protectedProcedure.input(z.object({ conversationId: z.number().int().positive(), messageId: z.number().int().positive() }))
+      .mutation(async ({ ctx, input }) => { const result = await db.markConversationRead(ctx.user.id, input.conversationId, input.messageId); publishConversationEvent(input.conversationId, { type: "receipt", conversationId: input.conversationId }); return result; }),
+    markDelivered: protectedProcedure.input(z.object({ conversationId: z.number().int().positive(), messageId: z.number().int().positive() }))
+      .mutation(async ({ ctx, input }) => { const result = await db.markConversationDelivered(ctx.user.id, input.conversationId, input.messageId); publishConversationEvent(input.conversationId, { type: "receipt", conversationId: input.conversationId }); return result; }),
   }),
 });
 

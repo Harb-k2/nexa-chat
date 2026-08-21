@@ -131,7 +131,7 @@ export const messageReceipts = mysqlTable("message_receipts", {
   id: int("id").autoincrement().primaryKey(),
   messageId: int("messageId").notNull().references(() => messages.id, { onDelete: "cascade" }),
   userId: int("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
-  deliveredAt: timestamp("deliveredAt").defaultNow().notNull(),
+  deliveredAt: timestamp("deliveredAt"),
   readAt: timestamp("readAt"),
 }, (table) => [
   uniqueIndex("message_receipt_unique").on(table.messageId, table.userId),
