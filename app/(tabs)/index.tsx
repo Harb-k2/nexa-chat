@@ -1,11 +1,13 @@
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { router, type Href } from "expo-router";
 import { useMemo, useState } from "react";
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Avatar, IconButton, nexaColors, Notice, SectionLabel } from "@/components/nexa-primitives";
 import { ScreenContainer } from "@/components/screen-container";
+import { ConnectionBadge, LoadingPulse } from "@/components/realtime-feedback";
 import { relativeTime, useNexa, type Conversation } from "@/lib/nexa-store";
+import { useRealtime } from "@/lib/realtime";
 
 function ConversationRow({ conversation }: { conversation: Conversation }) {
   const { getConversationTitle, getParticipant, toggleMute, profile } = useNexa();
@@ -38,18 +40,19 @@ function ConversationRow({ conversation }: { conversation: Conversation }) {
 
 export default function ChatsScreen() {
   const { conversations, isReady, isAuthenticated, beginLogin } = useNexa();
+  const { connectionStatus } = useRealtime();
   const [query, setQuery] = useState("");
   const insets = useSafeAreaInsets();
   const filtered = useMemo(() => conversations.filter((conversation) => conversation.title?.includes(query.trim()) || !query.trim()), [conversations, query]);
 
-  if (!isReady) return <ScreenContainer><View style={styles.loading}><ActivityIndicator color={nexaColors.blue} /><Text style={styles.loadingText}>يتم تجهيز محادثاتك…</Text></View></ScreenContainer>;
+  if (!isReady) return <ScreenContainer><View style={styles.loading}><LoadingPulse label="يتم تجهيز محادثاتك…" /></View></ScreenContainer>;
 
   if (!isAuthenticated) return <ScreenContainer><View style={styles.signIn}><MaterialIcons name="lock-outline" size={46} color={nexaColors.blue} /><Text style={styles.signInTitle}>ابدأ محادثاتك الخاصة</Text><Text style={styles.signInText}>سجّل الدخول لعرض حسابك ومحادثاتك المحفوظة بأمان.</Text><Pressable onPress={() => void beginLogin()} style={({ pressed }) => [styles.signInButton, pressed && styles.fabPressed]} accessibilityRole="button"><Text style={styles.signInButtonText}>تسجيل الدخول</Text></Pressable></View></ScreenContainer>;
 
   return (
     <ScreenContainer edges={["top", "left", "right"]}>
       <View style={styles.header}>
-        <View><Text style={styles.eyebrow}>NEXA CHAT</Text><Text style={styles.heading}>المحادثات</Text></View>
+        <View><Text style={styles.eyebrow}>NEXA CHAT</Text><Text style={styles.heading}>المحادثات</Text><ConnectionBadge status={connectionStatus} /></View>
         <View style={styles.headerActions}>
           <IconButton icon="edit-square" label="بدء محادثة" onPress={() => router.push("/new-chat" as Href)} color={nexaColors.blue} />
           <IconButton icon="more-horiz" label="خيارات المحادثات" onPress={() => router.push("/settings" as Href)} />
