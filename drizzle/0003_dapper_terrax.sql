@@ -1,0 +1,2 @@
+ALTER TABLE `encrypted_message_envelopes` ADD CONSTRAINT `eme_recipient_device_fk` FOREIGN KEY (`recipientDeviceId`) REFERENCES `device_keys`(`deviceId`) ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE `encrypted_message_envelopes` ADD CONSTRAINT `eme_sender_device_fk` FOREIGN KEY (`senderDeviceId`) REFERENCES `device_keys`(`deviceId`) ON DELETE cascade ON UPDATE no action;

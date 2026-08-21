@@ -4,7 +4,8 @@ import { getSessionCookieOptions } from "./_core/cookies";
 import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
 import { systemRouter } from "./_core/systemRouter";
 import * as db from "./db";
-import { createGroupSchema, profileUpdateSchema, sendMessageSchema } from "./schemas";
+import { publishConversationEvent } from "./realtime";
+import { createGroupSchema, deviceRegistrationSchema, encryptedMessageSchema, privacyUpdateSchema, profileUpdateSchema, sendMessageSchema } from "./schemas";
 
 const idSchema = z.object({ id: z.number().int().positive() });
 
@@ -22,6 +23,7 @@ export const appRouter = router({
   profile: router({
     mine: protectedProcedure.query(({ ctx }) => db.getProfile(ctx.user.id)),
     update: protectedProcedure.input(profileUpdateSchema).mutation(({ ctx, input }) => db.updateProfile(ctx.user.id, input)),
+    privacy: protectedProcedure.input(privacyUpdateSchema).mutation(({ ctx, input }) => db.updatePrivacy(ctx.user.id, input)),
     search: protectedProcedure.input(z.object({ query: z.string().trim().min(1).max(80) }))
       .query(({ ctx, input }) => db.searchUsers(ctx.user.id, input.query)),
     block: protectedProcedure.input(z.object({ userId: z.number().int().positive() }))
@@ -38,14 +40,29 @@ export const appRouter = router({
       .mutation(({ ctx, input }) => db.setConversationMuted(ctx.user.id, input.conversationId, input.mutedUntil)),
   }),
   messages: router({
-    list: protectedProcedure.input(z.object({ conversationId: z.number().int().positive(), limit: z.number().int().min(1).max(100).default(50) }))
-      .query(({ ctx, input }) => db.listMessages(ctx.user.id, input.conversationId, input.limit)),
-    send: protectedProcedure.input(sendMessageSchema).mutation(({ ctx, input }) => db.sendMessage(ctx.user.id, input)),
-    edit: protectedProcedure.input(z.object({ id: z.number().int().positive(), content: z.string().trim().min(1).max(4000) }))
-      .mutation(({ ctx, input }) => db.editMessage(ctx.user.id, input.id, input.content)),
-    remove: protectedProcedure.input(idSchema).mutation(({ ctx, input }) => db.removeMessage(ctx.user.id, input.id)),
     markRead: protectedProcedure.input(z.object({ conversationId: z.number().int().positive(), messageId: z.number().int().positive() }))
       .mutation(({ ctx, input }) => db.markConversationRead(ctx.user.id, input.conversationId, input.messageId)),
+  }),
+  attachments: router({
+    prepare: protectedProcedure.input(z.object({ conversationId: z.number().int().positive(), sizeBytes: z.number().int().positive().max(20 * 1024 * 1024) }))
+      .mutation(({ ctx, input }) => db.prepareEncryptedAttachmentUpload(ctx.user.id, input.conversationId, input.sizeBytes)),
+  }),
+  e2ee: router({
+    registerDevice: protectedProcedure.input(deviceRegistrationSchema)
+      .mutation(({ ctx, input }) => db.registerDeviceKey(ctx.user.id, input)),
+    myDevices: protectedProcedure.query(({ ctx }) => db.listOwnDeviceKeys(ctx.user.id)),
+    revokeDevice: protectedProcedure.input(z.object({ deviceId: z.string().uuid() }))
+      .mutation(({ ctx, input }) => db.revokeDeviceKey(ctx.user.id, input.deviceId)),
+    conversationDevices: protectedProcedure.input(z.object({ conversationId: z.number().int().positive() }))
+      .query(({ ctx, input }) => db.listConversationDeviceKeys(ctx.user.id, input.conversationId)),
+    send: protectedProcedure.input(encryptedMessageSchema)
+      .mutation(async ({ ctx, input }) => {
+        const result = await db.sendEncryptedMessage(ctx.user.id, input);
+        publishConversationEvent(input.conversationId, { type: "message", conversationId: input.conversationId, messageId: result.id });
+        return result;
+      }),
+    list: protectedProcedure.input(z.object({ conversationId: z.number().int().positive(), deviceId: z.string().uuid(), limit: z.number().int().min(1).max(100).default(50) }))
+      .query(({ ctx, input }) => db.listEncryptedMessages(ctx.user.id, input.conversationId, input.deviceId, input.limit)),
   }),
 });
 

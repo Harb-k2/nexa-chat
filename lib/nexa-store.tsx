@@ -1,323 +1,83 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type PropsWithChildren } from "react";
+import { createContext, useCallback, useContext, useMemo, type PropsWithChildren } from "react";
+import { startOAuthLogin } from "@/constants/oauth";
+import { useAuth } from "@/hooks/use-auth";
+import { trpc } from "@/lib/trpc";
 
 export type ConversationKind = "private" | "group";
 export type DeliveryState = "sent" | "delivered" | "read";
-
-export type Participant = {
-  id: string;
-  name: string;
-  username: string;
-  avatarColor: string;
-  presence: "online" | "away" | "offline";
-  lastSeen: string;
-};
-
-export type ChatMessage = {
-  id: string;
-  conversationId: string;
-  senderId: string;
-  text: string;
-  createdAt: string;
-  state: DeliveryState;
-  replyTo?: string;
-  edited?: boolean;
-  attachment?: LocalAttachment;
-};
-
-export type LocalAttachment = {
-  id: string;
-  kind: "image" | "video" | "file" | "audio";
-  uri: string;
-  name: string;
-  mimeType: string;
-  sizeBytes?: number;
-};
-
-export type Conversation = {
-  id: string;
-  kind: ConversationKind;
-  title?: string;
-  participantIds: string[];
-  avatarColor: string;
-  updatedAt: string;
-  isMuted: boolean;
-  unreadCount: number;
-  isPinned?: boolean;
-};
-
-export type Profile = {
-  id: string;
-  name: string;
-  username: string;
-  bio: string;
-  avatarColor: string;
-};
-
-export type PrivacyPreferences = {
-  readReceipts: boolean;
-  lastSeen: "everyone" | "contacts" | "nobody";
-  profilePhoto: "everyone" | "contacts" | "nobody";
-};
-
-const CURRENT_USER_ID = "me";
-const STORAGE_KEY = "nexa-chat-v1-preview";
-
-const contacts: Participant[] = [
-  { id: "sara", name: "سارة علي", username: "saraali", avatarColor: "#F59E0B", presence: "online", lastSeen: "متصلة الآن" },
-  { id: "omar", name: "عمر ناصر", username: "omarn", avatarColor: "#8B5CF6", presence: "away", lastSeen: "آخر ظهور منذ 12 د" },
-  { id: "lina", name: "لينا خليل", username: "linak", avatarColor: "#EC4899", presence: "online", lastSeen: "متصلة الآن" },
-  { id: "yousef", name: "يوسف فؤاد", username: "youseff", avatarColor: "#14B8A6", presence: "offline", lastSeen: "آخر ظهور أمس" },
-  { id: "dana", name: "دانا سمير", username: "danas", avatarColor: "#EF4444", presence: "offline", lastSeen: "آخر ظهور الجمعة" },
-];
-
-const starterConversations: Conversation[] = [
-  { id: "design", kind: "group", title: "فريق التصميم", participantIds: [CURRENT_USER_ID, "sara", "omar", "lina"], avatarColor: "#2563EB", updatedAt: "2026-08-22T10:25:00.000Z", unreadCount: 2, isMuted: false, isPinned: true },
-  { id: "sara", kind: "private", participantIds: [CURRENT_USER_ID, "sara"], avatarColor: "#F59E0B", updatedAt: "2026-08-22T10:18:00.000Z", unreadCount: 0, isMuted: false },
-  { id: "omar", kind: "private", participantIds: [CURRENT_USER_ID, "omar"], avatarColor: "#8B5CF6", updatedAt: "2026-08-22T09:42:00.000Z", unreadCount: 1, isMuted: true },
-  { id: "growth", kind: "group", title: "نمو المنتج", participantIds: [CURRENT_USER_ID, "dana", "yousef"], avatarColor: "#0EA5E9", updatedAt: "2026-08-21T20:10:00.000Z", unreadCount: 0, isMuted: false },
-];
-
-const starterMessages: ChatMessage[] = [
-  { id: "m1", conversationId: "design", senderId: "sara", text: "صباح الخير، أضفت النسخة الأخيرة من واجهة المحادثة.", createdAt: "2026-08-22T09:31:00.000Z", state: "read" },
-  { id: "m2", conversationId: "design", senderId: CURRENT_USER_ID, text: "ممتاز. لنراجع تدفق إنشاء المجموعة قبل الظهر.", createdAt: "2026-08-22T09:34:00.000Z", state: "read" },
-  { id: "m3", conversationId: "design", senderId: "omar", text: "سأراجع حالات القراءة والتنبيهات معكم.", createdAt: "2026-08-22T10:12:00.000Z", state: "delivered" },
-  { id: "m4", conversationId: "design", senderId: "sara", text: "هل نعتمد اللون الأزرق للهوية النهائية؟", createdAt: "2026-08-22T10:25:00.000Z", state: "delivered" },
-  { id: "m5", conversationId: "sara", senderId: "sara", text: "أرسلت الملاحظات في المجموعة أيضًا.", createdAt: "2026-08-22T10:18:00.000Z", state: "read" },
-  { id: "m6", conversationId: "omar", senderId: "omar", text: "سأكون متاحًا بعد الاجتماع القصير.", createdAt: "2026-08-22T09:42:00.000Z", state: "delivered" },
-  { id: "m7", conversationId: "growth", senderId: "dana", text: "لدينا 3 أفكار جيدة لحملة الإطلاق.", createdAt: "2026-08-21T20:10:00.000Z", state: "read" },
-];
-
-const starterProfile: Profile = {
-  id: CURRENT_USER_ID,
-  name: "أحمد خالد",
-  username: "ahmadk",
-  bio: "أبني تجارب رقمية أوضح وأكثر أمانًا.",
-  avatarColor: "#0F172A",
-};
-
-const starterPrivacy: PrivacyPreferences = { readReceipts: true, lastSeen: "contacts", profilePhoto: "everyone" };
+export type Participant = { id: string; name: string; username: string; avatarColor: string; presence: "online" | "away" | "offline"; lastSeen: string };
+export type LocalAttachment = { id: string; kind: "image" | "video" | "file" | "audio"; uri: string; name: string; mimeType: string; sizeBytes?: number };
+export type ChatMessage = { id: string; conversationId: string; senderId: string; text: string; createdAt: string; state: DeliveryState; replyTo?: string; edited?: boolean; attachment?: LocalAttachment };
+export type Conversation = { id: string; kind: ConversationKind; title?: string; participantIds: string[]; avatarColor: string; updatedAt: string; isMuted: boolean; unreadCount: number; lastPreview: string };
+export type Profile = { id: string; name: string; username: string; bio: string; avatarColor: string };
+export type PrivacyPreferences = { readReceipts: boolean; lastSeen: "everyone" | "contacts" | "nobody"; profilePhoto: "everyone" | "contacts" | "nobody" };
 
 type NexaContextValue = {
-  profile: Profile;
-  contacts: Participant[];
-  conversations: Conversation[];
-  messages: ChatMessage[];
-  privacy: PrivacyPreferences;
-  isReady: boolean;
-  getConversationTitle: (conversation: Conversation) => string;
-  getParticipant: (id: string) => Participant | Profile | undefined;
-  getMessages: (conversationId: string) => ChatMessage[];
-  startDirectConversation: (participantId: string) => string;
-  createGroup: (title: string, memberIds: string[]) => string;
-  sendMessage: (conversationId: string, text: string, replyTo?: string) => void;
-  sendAttachment: (conversationId: string, attachment: LocalAttachment) => void;
-  editMessage: (messageId: string, text: string) => void;
-  deleteMessage: (messageId: string) => void;
-  markRead: (conversationId: string) => void;
-  toggleMute: (conversationId: string) => void;
-  updateProfile: (input: Pick<Profile, "name" | "username" | "bio">) => void;
-  updatePrivacy: (input: Partial<PrivacyPreferences>) => void;
+  profile: Profile; contacts: Participant[]; conversations: Conversation[]; messages: ChatMessage[]; privacy: PrivacyPreferences;
+  isReady: boolean; isAuthenticated: boolean; beginLogin: () => Promise<void>; refresh: () => Promise<void>;
+  getConversationTitle: (conversation: Conversation) => string; getParticipant: (id: string) => Participant | Profile | undefined; getMessages: (conversationId: string) => ChatMessage[];
+  startDirectConversation: (participantId: string) => Promise<string>; createGroup: (title: string, memberIds: string[]) => Promise<string>;
+  sendMessage: (conversationId: string, text: string, replyTo?: string) => Promise<void>; sendAttachment: (conversationId: string, attachment: LocalAttachment) => Promise<void>;
+  editMessage: (messageId: string, text: string) => Promise<void>; deleteMessage: (messageId: string) => Promise<void>; markRead: (conversationId: string) => Promise<void>; toggleMute: (conversationId: string) => Promise<void>;
+  updateProfile: (input: Pick<Profile, "name" | "username" | "bio">) => Promise<void>; updatePrivacy: (input: Partial<PrivacyPreferences>) => Promise<void>;
 };
 
+const EMPTY_PROFILE: Profile = { id: "", name: "", username: "", bio: "", avatarColor: "#2563EB" };
+const EMPTY_PRIVACY: PrivacyPreferences = { readReceipts: true, lastSeen: "contacts", profilePhoto: "everyone" };
 const NexaContext = createContext<NexaContextValue | null>(null);
+const palette = ["#2563EB", "#7C3AED", "#D97706", "#DB2777", "#0F766E", "#DC2626"];
+const colorForId = (id: string) => palette[[...id].reduce((sum, char) => sum + char.charCodeAt(0), 0) % palette.length];
 
-function buildConversationId() {
-  return `group-${Date.now()}`;
-}
-
-export function relativeTime(value: string) {
-  const minutes = Math.max(0, Math.round((Date.now() - new Date(value).getTime()) / 60000));
-  if (minutes < 1) return "الآن";
-  if (minutes < 60) return `منذ ${minutes} د`;
-  if (minutes < 24 * 60) return `منذ ${Math.floor(minutes / 60)} س`;
-  return "أمس";
-}
-
-export function formatMessageTime(value: string) {
-  return new Intl.DateTimeFormat("ar", { hour: "numeric", minute: "2-digit" }).format(new Date(value));
-}
+export function relativeTime(value: string) { const minutes = Math.max(0, Math.round((Date.now() - new Date(value).getTime()) / 60000)); return minutes < 1 ? "الآن" : minutes < 60 ? `منذ ${minutes} د` : minutes < 1440 ? `منذ ${Math.floor(minutes / 60)} س` : "أمس"; }
+export function formatMessageTime(value: string) { return new Intl.DateTimeFormat("ar", { hour: "numeric", minute: "2-digit" }).format(new Date(value)); }
 
 export function NexaProvider({ children }: PropsWithChildren) {
-  const [profile, setProfile] = useState(starterProfile);
-  const [conversations, setConversations] = useState(starterConversations);
-  const [messages, setMessages] = useState(starterMessages);
-  const [privacy, setPrivacy] = useState(starterPrivacy);
-  const [isReady, setIsReady] = useState(false);
+  const auth = useAuth();
+  const profileQuery = trpc.profile.mine.useQuery(undefined, { enabled: auth.isAuthenticated });
+  const conversationsQuery = trpc.conversations.list.useQuery(undefined, { enabled: auth.isAuthenticated });
+  const updateProfileMutation = trpc.profile.update.useMutation();
+  const updatePrivacyMutation = trpc.profile.privacy.useMutation();
+  const directMutation = trpc.conversations.startDirect.useMutation();
+  const groupMutation = trpc.conversations.createGroup.useMutation();
+  const muteMutation = trpc.conversations.mute.useMutation();
 
-  useEffect(() => {
-    let active = true;
-    AsyncStorage.getItem(STORAGE_KEY)
-      .then((raw) => {
-        if (!raw || !active) return;
-        const saved = JSON.parse(raw) as Partial<{
-          profile: Profile;
-          conversations: Conversation[];
-          messages: ChatMessage[];
-          privacy: PrivacyPreferences;
-        }>;
-        if (saved.profile) setProfile(saved.profile);
-        if (saved.conversations) setConversations(saved.conversations);
-        if (saved.messages) setMessages(saved.messages);
-        if (saved.privacy) setPrivacy(saved.privacy);
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        if (active) setIsReady(true);
-      });
-    return () => { active = false; };
-  }, []);
-
-  useEffect(() => {
-    if (!isReady) return;
-    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify({ profile, conversations, messages, privacy })).catch(() => undefined);
-  }, [conversations, isReady, messages, privacy, profile]);
-
-  const getParticipant = useCallback((id: string) => {
-    if (id === CURRENT_USER_ID) return profile;
-    return contacts.find((participant) => participant.id === id);
-  }, [profile]);
-
-  const getConversationTitle = useCallback((conversation: Conversation) => {
-    if (conversation.kind === "group") return conversation.title ?? "مجموعة جديدة";
-    const otherId = conversation.participantIds.find((id) => id !== CURRENT_USER_ID);
-    return otherId ? getParticipant(otherId)?.name ?? "مستخدم Nexa" : "محادثة خاصة";
-  }, [getParticipant]);
-
-  const getMessages = useCallback((conversationId: string) => (
-    messages.filter((message) => message.conversationId === conversationId)
-      .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
-  ), [messages]);
-
-  const moveConversationToTop = useCallback((conversationId: string, updatedAt: string) => {
-    setConversations((current) => current
-      .map((conversation) => conversation.id === conversationId ? { ...conversation, updatedAt } : conversation)
-      .sort((a, b) => Number(Boolean(b.isPinned)) - Number(Boolean(a.isPinned)) || new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()));
-  }, []);
-
-  const startDirectConversation = useCallback((participantId: string) => {
-    const existing = conversations.find((conversation) => conversation.kind === "private" && conversation.participantIds.includes(participantId));
-    if (existing) return existing.id;
-    const createdAt = new Date().toISOString();
-    const id = `direct-${participantId}`;
-    const participant = contacts.find((item) => item.id === participantId);
-    setConversations((current) => [{
-      id,
-      kind: "private",
-      participantIds: [CURRENT_USER_ID, participantId],
-      avatarColor: participant?.avatarColor ?? "#64748B",
-      updatedAt: createdAt,
-      isMuted: false,
-      unreadCount: 0,
-    }, ...current]);
-    return id;
-  }, [conversations]);
-
-  const createGroup = useCallback((title: string, memberIds: string[]) => {
-    const id = buildConversationId();
-    const createdAt = new Date().toISOString();
-    setConversations((current) => [{
-      id,
-      kind: "group",
-      title: title.trim(),
-      participantIds: [CURRENT_USER_ID, ...memberIds],
-      avatarColor: "#2563EB",
-      updatedAt: createdAt,
-      isMuted: false,
-      unreadCount: 0,
-    }, ...current]);
-    setMessages((current) => [...current, {
-      id: `system-${Date.now()}`,
-      conversationId: id,
-      senderId: CURRENT_USER_ID,
-      text: `تم إنشاء مجموعة «${title.trim()}».`,
-      createdAt,
-      state: "read",
-    }]);
-    return id;
-  }, []);
-
-  const sendMessage = useCallback((conversationId: string, text: string, replyTo?: string) => {
-    const cleaned = text.trim();
-    if (!cleaned) return;
-    const createdAt = new Date().toISOString();
-    setMessages((current) => [...current, {
-      id: `message-${Date.now()}`,
-      conversationId,
-      senderId: CURRENT_USER_ID,
-      text: cleaned,
-      createdAt,
-      state: "sent",
-      replyTo,
-    }]);
-    moveConversationToTop(conversationId, createdAt);
-  }, [moveConversationToTop]);
-
-  const sendAttachment = useCallback((conversationId: string, attachment: LocalAttachment) => {
-    const createdAt = new Date().toISOString();
-    const label = attachment.kind === "image" ? "صورة" : attachment.kind === "video" ? "فيديو" : attachment.kind === "audio" ? "رسالة صوتية" : attachment.name;
-    setMessages((current) => [...current, {
-      id: `attachment-${Date.now()}`,
-      conversationId,
-      senderId: CURRENT_USER_ID,
-      text: label,
-      createdAt,
-      state: "sent",
-      attachment,
-    }]);
-    moveConversationToTop(conversationId, createdAt);
-  }, [moveConversationToTop]);
-
-  const editMessage = useCallback((messageId: string, text: string) => {
-    const cleaned = text.trim();
-    if (!cleaned) return;
-    setMessages((current) => current.map((message) => message.id === messageId ? { ...message, text: cleaned, edited: true } : message));
-  }, []);
-
-  const deleteMessage = useCallback((messageId: string) => {
-    setMessages((current) => current.filter((message) => message.id !== messageId));
-  }, []);
-
-  const markRead = useCallback((conversationId: string) => {
-    setConversations((current) => current.map((conversation) => conversation.id === conversationId ? { ...conversation, unreadCount: 0 } : conversation));
-  }, []);
-
-  const toggleMute = useCallback((conversationId: string) => {
-    setConversations((current) => current.map((conversation) => conversation.id === conversationId ? { ...conversation, isMuted: !conversation.isMuted } : conversation));
-  }, []);
-
-  const updateProfile = useCallback((input: Pick<Profile, "name" | "username" | "bio">) => setProfile((current) => ({ ...current, ...input })), []);
-  const updatePrivacy = useCallback((input: Partial<PrivacyPreferences>) => setPrivacy((current) => ({ ...current, ...input })), []);
-
+  const profile = useMemo<Profile>(() => {
+    const user = profileQuery.data;
+    return user ? { id: String(user.id), name: user.displayName ?? user.name ?? "حساب Nexa", username: user.username ?? "", bio: user.bio ?? "", avatarColor: colorForId(String(user.id)) } : EMPTY_PROFILE;
+  }, [profileQuery.data]);
+  const privacy = useMemo<PrivacyPreferences>(() => ({ readReceipts: profileQuery.data?.readReceipts ?? true, lastSeen: profileQuery.data?.lastSeenVisibility ?? "contacts", profilePhoto: profileQuery.data?.profilePhotoVisibility ?? "everyone" }), [profileQuery.data]);
+  const conversations = useMemo<Conversation[]>(() => (conversationsQuery.data ?? []).map((item) => ({
+    id: String(item.id), kind: item.type === "group" ? "group" : "private", title: item.type === "group" ? (item.title ?? "مجموعة Nexa") : undefined,
+    participantIds: item.members.map((member) => String(member.id)), avatarColor: colorForId(String(item.id)), updatedAt: item.lastMessageAt.toISOString(),
+    isMuted: Boolean(item.mutedUntil && new Date(item.mutedUntil).getTime() > Date.now()), unreadCount: 0,
+    lastPreview: item.lastMessage ? (item.lastMessage.content || "رسالة مشفرة") : "لا توجد رسائل بعد",
+  })), [conversationsQuery.data]);
+  const contacts = useMemo<Participant[]>(() => {
+    const people = new Map<string, Participant>();
+    for (const chat of conversationsQuery.data ?? []) for (const member of chat.members) {
+      const id = String(member.id); if (member.id === profileQuery.data?.id || people.has(id)) continue;
+      people.set(id, { id, name: member.displayName ?? member.username ?? "مستخدم Nexa", username: member.username ?? "", avatarColor: colorForId(id), presence: "offline", lastSeen: "آخر ظهور غير متاح" });
+    }
+    return [...people.values()];
+  }, [conversationsQuery.data, profileQuery.data?.id]);
+  const getParticipant = useCallback((id: string) => id === profile.id ? profile : contacts.find((item) => item.id === id), [contacts, profile]);
+  const getConversationTitle = useCallback((chat: Conversation) => chat.kind === "group" ? (chat.title ?? "مجموعة Nexa") : getParticipant(chat.participantIds.find((id) => id !== profile.id) ?? "")?.name ?? "محادثة خاصة", [getParticipant, profile.id]);
+  const getMessages = useCallback((_conversationId: string) => [], []);
+  const refresh = useCallback(async () => { await Promise.all([auth.refresh(), profileQuery.refetch(), conversationsQuery.refetch()]); }, [auth, conversationsQuery, profileQuery]);
+  const beginLogin = useCallback(async () => { await startOAuthLogin(); }, []);
+  const startDirectConversation = useCallback(async (participantId: string) => { const chat = await directMutation.mutateAsync({ userId: Number(participantId) }); await conversationsQuery.refetch(); return String(chat.id); }, [conversationsQuery, directMutation]);
+  const createGroup = useCallback(async (title: string, memberIds: string[]) => { const chat = await groupMutation.mutateAsync({ title: title.trim(), memberIds: memberIds.map(Number) }); await conversationsQuery.refetch(); return String(chat.id); }, [conversationsQuery, groupMutation]);
+  const updateProfile = useCallback(async (input: Pick<Profile, "name" | "username" | "bio">) => { await updateProfileMutation.mutateAsync({ displayName: input.name.trim(), username: input.username.trim(), bio: input.bio.trim() }); await profileQuery.refetch(); }, [profileQuery, updateProfileMutation]);
+  const updatePrivacy = useCallback(async (input: Partial<PrivacyPreferences>) => { await updatePrivacyMutation.mutateAsync({ readReceipts: input.readReceipts, lastSeenVisibility: input.lastSeen, profilePhotoVisibility: input.profilePhoto }); await profileQuery.refetch(); }, [profileQuery, updatePrivacyMutation]);
+  const toggleMute = useCallback(async (conversationId: string) => { const chat = conversations.find((item) => item.id === conversationId); await muteMutation.mutateAsync({ conversationId: Number(conversationId), mutedUntil: chat?.isMuted ? null : new Date(Date.now() + 6.3e11) }); await conversationsQuery.refetch(); }, [conversations, conversationsQuery, muteMutation]);
+  const disallowPlaintext = useCallback(async () => { throw new Error("لا يمكن إرسال محتوى غير مشفر. استخدم مسار التشفير الطرفي."); }, []);
+  const markRead = useCallback(async (_conversationId: string) => undefined, []);
   const value = useMemo<NexaContextValue>(() => ({
-    profile,
-    contacts,
-    conversations,
-    messages,
-    privacy,
-    isReady,
-    getConversationTitle,
-    getParticipant,
-    getMessages,
-    startDirectConversation,
-    createGroup,
-    sendMessage,
-    sendAttachment,
-    editMessage,
-    deleteMessage,
-    markRead,
-    toggleMute,
-    updateProfile,
-    updatePrivacy,
-  }), [conversations, createGroup, deleteMessage, editMessage, getConversationTitle, getMessages, getParticipant, isReady, markRead, messages, privacy, profile, sendAttachment, sendMessage, startDirectConversation, toggleMute, updatePrivacy, updateProfile]);
-
+    profile, contacts, conversations, messages: [], privacy, isReady: !auth.loading && (!auth.isAuthenticated || (!profileQuery.isLoading && !conversationsQuery.isLoading)), isAuthenticated: auth.isAuthenticated,
+    beginLogin, refresh, getConversationTitle, getParticipant, getMessages, startDirectConversation, createGroup, sendMessage: disallowPlaintext, sendAttachment: disallowPlaintext, editMessage: disallowPlaintext, deleteMessage: disallowPlaintext, markRead, toggleMute, updateProfile, updatePrivacy,
+  }), [auth.isAuthenticated, auth.loading, beginLogin, contacts, conversations, conversationsQuery.isLoading, createGroup, disallowPlaintext, getConversationTitle, getMessages, getParticipant, markRead, privacy, profile, profileQuery.isLoading, refresh, startDirectConversation, toggleMute, updatePrivacy, updateProfile]);
   return <NexaContext.Provider value={value}>{children}</NexaContext.Provider>;
 }
 
-export function useNexa() {
-  const context = useContext(NexaContext);
-  if (!context) throw new Error("useNexa must be used within NexaProvider");
-  return context;
-}
-
-export const nexaUserId = CURRENT_USER_ID;
+export function useNexa() { const value = useContext(NexaContext); if (!value) throw new Error("useNexa must be used within NexaProvider"); return value; }
+export const nexaUserId = "";

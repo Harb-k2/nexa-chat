@@ -14,6 +14,12 @@ export const profileUpdateSchema = z.object({
   avatarUrl: z.string().url().max(2048).nullable().optional(),
 });
 
+export const privacyUpdateSchema = z.object({
+  readReceipts: z.boolean().optional(),
+  lastSeenVisibility: z.enum(["everyone", "contacts", "nobody"]).optional(),
+  profilePhotoVisibility: z.enum(["everyone", "contacts", "nobody"]).optional(),
+});
+
 export const messageTypeSchema = z.enum(["text", "image", "video", "file", "audio", "system"]);
 
 export const sendMessageSchema = z.object({
@@ -41,6 +47,29 @@ export const createAttachmentSchema = z.object({
   durationSeconds: z.number().int().positive().nullable().optional(),
 });
 
+export const deviceRegistrationSchema = z.object({
+  deviceId: z.string().uuid(),
+  identityPublicKey: z.string().base64().min(40).max(128),
+  protocolVersion: z.literal("nexa-box-v1"),
+});
+
+export const encryptedEnvelopeSchema = z.object({
+  recipientDeviceId: z.string().uuid(),
+  nonce: z.string().base64().min(16).max(128),
+  ciphertext: z.string().base64().min(16).max(40000),
+});
+
+export const encryptedMessageSchema = z.object({
+  conversationId: z.number().int().positive(),
+  senderDeviceId: z.string().uuid(),
+  type: messageTypeSchema.default("text"),
+  replyToId: z.number().int().positive().nullable().optional(),
+  envelopes: z.array(encryptedEnvelopeSchema).min(1).max(250),
+});
+
 export type ProfileUpdateInput = z.infer<typeof profileUpdateSchema>;
+export type PrivacyUpdateInput = z.infer<typeof privacyUpdateSchema>;
 export type SendMessageInput = z.infer<typeof sendMessageSchema>;
 export type CreateGroupInput = z.infer<typeof createGroupSchema>;
+export type DeviceRegistrationInput = z.infer<typeof deviceRegistrationSchema>;
+export type EncryptedMessageInput = z.infer<typeof encryptedMessageSchema>;

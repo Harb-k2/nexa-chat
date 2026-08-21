@@ -8,13 +8,11 @@ import { ScreenContainer } from "@/components/screen-container";
 import { relativeTime, useNexa, type Conversation } from "@/lib/nexa-store";
 
 function ConversationRow({ conversation }: { conversation: Conversation }) {
-  const { getConversationTitle, getMessages, getParticipant, toggleMute } = useNexa();
+  const { getConversationTitle, getParticipant, toggleMute, profile } = useNexa();
   const title = getConversationTitle(conversation);
-  const messages = getMessages(conversation.id);
-  const latest = messages[messages.length - 1];
-  const otherId = conversation.participantIds.find((id) => id !== "me");
+  const otherId = conversation.participantIds.find((id) => id !== profile.id);
   const other = otherId ? getParticipant(otherId) : undefined;
-  const preview = latest ? latest.text : "لا توجد رسائل بعد";
+  const preview = conversation.lastPreview;
 
   return (
     <Pressable
@@ -39,12 +37,14 @@ function ConversationRow({ conversation }: { conversation: Conversation }) {
 }
 
 export default function ChatsScreen() {
-  const { conversations, isReady } = useNexa();
+  const { conversations, isReady, isAuthenticated, beginLogin } = useNexa();
   const [query, setQuery] = useState("");
   const insets = useSafeAreaInsets();
   const filtered = useMemo(() => conversations.filter((conversation) => conversation.title?.includes(query.trim()) || !query.trim()), [conversations, query]);
 
   if (!isReady) return <ScreenContainer><View style={styles.loading}><ActivityIndicator color={nexaColors.blue} /><Text style={styles.loadingText}>يتم تجهيز محادثاتك…</Text></View></ScreenContainer>;
+
+  if (!isAuthenticated) return <ScreenContainer><View style={styles.signIn}><MaterialIcons name="lock-outline" size={46} color={nexaColors.blue} /><Text style={styles.signInTitle}>ابدأ محادثاتك الخاصة</Text><Text style={styles.signInText}>سجّل الدخول لعرض حسابك ومحادثاتك المحفوظة بأمان.</Text><Pressable onPress={() => void beginLogin()} style={({ pressed }) => [styles.signInButton, pressed && styles.fabPressed]} accessibilityRole="button"><Text style={styles.signInButtonText}>تسجيل الدخول</Text></Pressable></View></ScreenContainer>;
 
   return (
     <ScreenContainer edges={["top", "left", "right"]}>
@@ -59,7 +59,7 @@ export default function ChatsScreen() {
         <MaterialIcons name="search" size={20} color={nexaColors.slate} />
         <TextInput value={query} onChangeText={setQuery} placeholder="ابحث في محادثاتك" placeholderTextColor="#94A3B8" style={styles.search} textAlign="right" returnKeyType="search" />
       </View>
-      <Notice icon="verified-user">معاينة Nexa تحفظ تغييراتك على هذا الجهاز إلى حين ربط حسابك بالخدمة.</Notice>
+      <Notice icon="verified-user">تُعرض المحادثات من حسابك المتصل. لا تُرسل الرسائل المشفرة كنص صريح إلى الخادم.</Notice>
       <SectionLabel>كل المحادثات</SectionLabel>
       <FlatList
         data={filtered}
@@ -103,6 +103,11 @@ const styles = StyleSheet.create({
   fabText: { color: "#FFFFFF", fontSize: 14, fontWeight: "800" },
   loading: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
   loadingText: { color: nexaColors.slate, fontSize: 14 },
+  signIn: { flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 34, gap: 12 },
+  signInTitle: { color: nexaColors.navy, fontSize: 22, fontWeight: "800", textAlign: "center" },
+  signInText: { color: nexaColors.slate, fontSize: 14, lineHeight: 22, textAlign: "center" },
+  signInButton: { marginTop: 8, minWidth: 155, height: 48, alignItems: "center", justifyContent: "center", borderRadius: 24, backgroundColor: nexaColors.blue },
+  signInButtonText: { color: "#FFFFFF", fontSize: 15, fontWeight: "800" },
   empty: { alignItems: "center", paddingTop: 64, gap: 8 },
   emptyTitle: { color: nexaColors.ink, fontSize: 17, fontWeight: "800" },
   emptyText: { color: nexaColors.slate, fontSize: 13 },

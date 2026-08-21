@@ -15,6 +15,27 @@
       "when": 1787347738495,
       "tag": "0001_mighty_lord_hawal",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "5",
+      "when": 1787351068761,
+      "tag": "0002_overjoyed_professor_monster",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "5",
+      "when": 1787351126747,
+      "tag": "0003_dapper_terrax",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "5",
+      "when": 1787351228992,
+      "tag": "0004_wealthy_namor",
+      "breakpoints": true
     }
   ]
 }

@@ -4,14 +4,17 @@ import {
   attachments,
   conversationMembers,
   conversations,
+  deviceKeys,
+  encryptedMessageEnvelopes,
   InsertUser,
   messageReceipts,
   messages,
   userBlocks,
   users,
 } from "../drizzle/schema";
-import type { CreateGroupInput, ProfileUpdateInput, SendMessageInput } from "./schemas";
+import type { CreateGroupInput, DeviceRegistrationInput, EncryptedMessageInput, PrivacyUpdateInput, ProfileUpdateInput, SendMessageInput } from "./schemas";
 import { ENV } from "./_core/env";
+import { storageCreateEncryptedUpload } from "./storage";
 
 let _db: ReturnType<typeof drizzle> | null = null;
 
@@ -116,6 +119,18 @@ export async function updateProfile(userId: number, input: ProfileUpdateInput) {
   return getProfile(userId);
 }
 
+export async function updatePrivacy(userId: number, input: PrivacyUpdateInput) {
+  const db = await requireDb();
+  await db.update(users).set({ ...input, updatedAt: new Date() }).where(eq(users.id, userId));
+  return getProfile(userId);
+}
+
+export async function updatePresence(userId: number, availability: "online" | "away" | "offline") {
+  const db = await requireDb();
+  await db.update(users).set({ availability, lastSeenAt: new Date(), updatedAt: new Date() }).where(eq(users.id, userId));
+  return { success: true };
+}
+
 export async function searchUsers(userId: number, query: string) {
   const db = await requireDb();
   const term = `%${query.trim()}%`;
@@ -151,7 +166,7 @@ export async function listConversationSummaries(userId: number) {
 
   return Promise.all(memberships.map(async (conversation) => {
     const [lastMessage] = await db
-      .select({ id: messages.id, content: messages.content, type: messages.type, createdAt: messages.createdAt, senderId: messages.senderId })
+      .select({ id: messages.id, type: messages.type, createdAt: messages.createdAt, senderId: messages.senderId, encryptionScheme: messages.encryptionScheme })
       .from(messages)
       .where(and(eq(messages.conversationId, conversation.id), isNull(messages.deletedAt)))
       .orderBy(desc(messages.createdAt))
@@ -162,7 +177,7 @@ export async function listConversationSummaries(userId: number) {
       .innerJoin(users, eq(conversationMembers.userId, users.id))
       .where(eq(conversationMembers.conversationId, conversation.id));
 
-    return { ...conversation, lastMessage: lastMessage ?? null, members };
+    return { ...conversation, lastMessage: lastMessage ? { ...lastMessage, content: "" } : null, members };
   }));
 }
 
@@ -339,4 +354,141 @@ export async function blockUser(userId: number, blockedUserId: number) {
   if (!blockedUser) throw new Error("المستخدم غير موجود.");
   await db.insert(userBlocks).values({ userId, blockedUserId }).onDuplicateKeyUpdate({ set: { createdAt: new Date() } });
   return { success: true };
+}
+
+export async function registerDeviceKey(userId: number, input: DeviceRegistrationInput) {
+  const db = await requireDb();
+  const existing = await db.select({ userId: deviceKeys.userId }).from(deviceKeys).where(eq(deviceKeys.deviceId, input.deviceId)).limit(1);
+  if (existing[0] && existing[0].userId !== userId) throw new Error("معرّف الجهاز مستخدم لحساب آخر.");
+  await db.insert(deviceKeys).values({
+    deviceId: input.deviceId,
+    userId,
+    identityPublicKey: input.identityPublicKey,
+    protocolVersion: input.protocolVersion,
+    lastSeenAt: new Date(),
+  }).onDuplicateKeyUpdate({ set: {
+    identityPublicKey: input.identityPublicKey,
+    protocolVersion: input.protocolVersion,
+    lastSeenAt: new Date(),
+    revokedAt: null,
+  } });
+  return { deviceId: input.deviceId };
+}
+
+export async function listOwnDeviceKeys(userId: number) {
+  const db = await requireDb();
+  return db.select({
+    deviceId: deviceKeys.deviceId,
+    identityPublicKey: deviceKeys.identityPublicKey,
+    protocolVersion: deviceKeys.protocolVersion,
+    createdAt: deviceKeys.createdAt,
+    lastSeenAt: deviceKeys.lastSeenAt,
+    revokedAt: deviceKeys.revokedAt,
+  }).from(deviceKeys).where(eq(deviceKeys.userId, userId)).orderBy(desc(deviceKeys.lastSeenAt));
+}
+
+export async function revokeDeviceKey(userId: number, deviceId: string) {
+  const db = await requireDb();
+  const [device] = await db.select({ userId: deviceKeys.userId, revokedAt: deviceKeys.revokedAt }).from(deviceKeys).where(eq(deviceKeys.deviceId, deviceId)).limit(1);
+  if (!device || device.userId !== userId || device.revokedAt) throw new Error("الجهاز المطلوب غير متاح.");
+  await db.update(deviceKeys).set({ revokedAt: new Date(), lastSeenAt: new Date() }).where(eq(deviceKeys.deviceId, deviceId));
+  return { success: true };
+}
+
+export async function prepareEncryptedAttachmentUpload(userId: number, conversationId: number, sizeBytes: number) {
+  if (!(await isMember(userId, conversationId))) throw new Error("لا تملك صلاحية رفع مرفق لهذه المحادثة.");
+  if (sizeBytes > 20 * 1024 * 1024) throw new Error("حجم الملف المشفر يتجاوز الحد المسموح.");
+  return storageCreateEncryptedUpload(`${userId}/encrypted/${crypto.randomUUID()}.bin`);
+}
+
+export async function listConversationDeviceKeys(userId: number, conversationId: number) {
+  if (!(await isMember(userId, conversationId))) throw new Error("لا تملك صلاحية الوصول لهذه المحادثة.");
+  const db = await requireDb();
+  return db.select({
+    deviceId: deviceKeys.deviceId,
+    userId: deviceKeys.userId,
+    identityPublicKey: deviceKeys.identityPublicKey,
+    protocolVersion: deviceKeys.protocolVersion,
+  }).from(conversationMembers)
+    .innerJoin(deviceKeys, eq(conversationMembers.userId, deviceKeys.userId))
+    .where(and(eq(conversationMembers.conversationId, conversationId), isNull(deviceKeys.revokedAt)));
+}
+
+export async function sendEncryptedMessage(userId: number, input: EncryptedMessageInput) {
+  if (!(await isMember(userId, input.conversationId))) throw new Error("لا تملك صلاحية الإرسال إلى هذه المحادثة.");
+  const db = await requireDb();
+  const [senderDevice] = await db.select().from(deviceKeys)
+    .where(and(eq(deviceKeys.deviceId, input.senderDeviceId), eq(deviceKeys.userId, userId), isNull(deviceKeys.revokedAt))).limit(1);
+  if (!senderDevice) throw new Error("جهاز الإرسال غير مسجل أو لم يعد موثوقًا.");
+  if (input.replyToId) {
+    const [reply] = await db.select({ conversationId: messages.conversationId }).from(messages).where(eq(messages.id, input.replyToId)).limit(1);
+    if (!reply || reply.conversationId !== input.conversationId) throw new Error("الرسالة الأصلية غير صالحة.");
+  }
+  const receivers = await listConversationDeviceKeys(userId, input.conversationId);
+  const members = await db.select({ userId: conversationMembers.userId }).from(conversationMembers)
+    .where(eq(conversationMembers.conversationId, input.conversationId));
+  const deviceOwners = new Set(receivers.map((device) => device.userId));
+  if (members.some((member) => !deviceOwners.has(member.userId))) {
+    throw new Error("يجب أن يسجل كل أعضاء المحادثة جهازًا موثوقًا قبل إرسال رسالة مشفرة.");
+  }
+  const expectedIds = new Set(receivers.map((device) => device.deviceId));
+  const suppliedIds = new Set(input.envelopes.map((envelope) => envelope.recipientDeviceId));
+  if (suppliedIds.size !== input.envelopes.length || [...expectedIds].some((deviceId) => !suppliedIds.has(deviceId))) {
+    throw new Error("يلزم تشفير الرسالة لكل الأجهزة النشطة في المحادثة.");
+  }
+  const created = await db.insert(messages).values({
+    conversationId: input.conversationId,
+    senderId: userId,
+    type: input.type,
+    content: "",
+    encryptionScheme: "nexa_box_v1",
+    replyToId: input.replyToId ?? null,
+  });
+  const messageId = asInsertId(created);
+  await db.insert(encryptedMessageEnvelopes).values(input.envelopes.map((envelope) => ({
+    messageId,
+    recipientDeviceId: envelope.recipientDeviceId,
+    senderDeviceId: input.senderDeviceId,
+    senderPublicKey: senderDevice.identityPublicKey,
+    nonce: envelope.nonce,
+    ciphertext: envelope.ciphertext,
+  })));
+  await db.update(conversations).set({ lastMessageAt: new Date(), updatedAt: new Date() }).where(eq(conversations.id, input.conversationId));
+  const recipients = await db.select({ userId: conversationMembers.userId }).from(conversationMembers)
+    .where(and(eq(conversationMembers.conversationId, input.conversationId), ne(conversationMembers.userId, userId)));
+  if (recipients.length) await db.insert(messageReceipts).values(recipients.map((recipient) => ({ messageId, userId: recipient.userId })));
+  return { id: messageId };
+}
+
+export async function listEncryptedMessages(userId: number, conversationId: number, deviceId: string, limit = 50) {
+  if (!(await isMember(userId, conversationId))) throw new Error("لا تملك صلاحية الوصول لهذه المحادثة.");
+  const db = await requireDb();
+  const [device] = await db.select({ userId: deviceKeys.userId }).from(deviceKeys)
+    .where(and(eq(deviceKeys.deviceId, deviceId), isNull(deviceKeys.revokedAt))).limit(1);
+  if (!device || device.userId !== userId) throw new Error("الجهاز المطلوب لا ينتمي إلى هذه الجلسة.");
+  const rows = await db.select({
+    id: messages.id,
+    conversationId: messages.conversationId,
+    senderId: messages.senderId,
+    senderDeviceId: encryptedMessageEnvelopes.senderDeviceId,
+    senderPublicKey: encryptedMessageEnvelopes.senderPublicKey,
+    type: messages.type,
+    replyToId: messages.replyToId,
+    editedAt: messages.editedAt,
+    createdAt: messages.createdAt,
+    nonce: encryptedMessageEnvelopes.nonce,
+    ciphertext: encryptedMessageEnvelopes.ciphertext,
+    senderName: users.displayName,
+    senderUsername: users.username,
+    senderAvatarUrl: users.avatarUrl,
+  }).from(encryptedMessageEnvelopes)
+    .innerJoin(messages, eq(encryptedMessageEnvelopes.messageId, messages.id))
+    .innerJoin(users, eq(messages.senderId, users.id))
+    .where(and(
+      eq(encryptedMessageEnvelopes.recipientDeviceId, deviceId),
+      eq(messages.conversationId, conversationId),
+      eq(messages.encryptionScheme, "nexa_box_v1"),
+      isNull(messages.deletedAt),
+    )).orderBy(desc(messages.createdAt)).limit(limit);
+  return rows.reverse();
 }

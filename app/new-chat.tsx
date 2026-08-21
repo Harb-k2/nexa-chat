@@ -5,24 +5,28 @@ import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from "react-na
 import { Avatar, IconButton, nexaColors } from "@/components/nexa-primitives";
 import { ScreenContainer } from "@/components/screen-container";
 import { useNexa } from "@/lib/nexa-store";
+import { trpc } from "@/lib/trpc";
 
 export default function NewChatScreen() {
-  const { contacts, startDirectConversation, createGroup } = useNexa();
+  const { startDirectConversation, createGroup } = useNexa();
   const [query, setQuery] = useState("");
   const [groupMode, setGroupMode] = useState(false);
   const [groupTitle, setGroupTitle] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
-  const filtered = useMemo(() => contacts.filter((contact) => `${contact.name} ${contact.username}`.includes(query.trim())), [contacts, query]);
+  const userSearch = trpc.profile.search.useQuery({ query: query.trim() }, { enabled: query.trim().length >= 1 });
+  const filtered = useMemo(() => (userSearch.data ?? []).map((user) => ({
+    id: String(user.id), name: user.displayName ?? user.username ?? "مستخدم Nexa", username: user.username ?? "", avatarColor: "#2563EB", presence: user.availability,
+  })), [userSearch.data]);
 
-  const openDirect = (participantId: string) => {
-    const id = startDirectConversation(participantId);
+  const openDirect = async (participantId: string) => {
+    const id = await startDirectConversation(participantId);
     router.replace(`/chat/${id}` as Href);
   };
 
   const toggleContact = (participantId: string) => setSelected((current) => current.includes(participantId) ? current.filter((id) => id !== participantId) : [...current, participantId]);
-  const create = () => {
+  const create = async () => {
     if (groupTitle.trim().length < 2 || !selected.length) return;
-    const id = createGroup(groupTitle, selected);
+    const id = await createGroup(groupTitle, selected);
     router.replace(`/chat/${id}` as Href);
   };
 
@@ -31,12 +35,12 @@ export default function NewChatScreen() {
       <View style={styles.header}><IconButton icon="arrow-forward" label="رجوع" onPress={() => router.back()} /><Text style={styles.headerTitle}>{groupMode ? "مجموعة جديدة" : "محادثة جديدة"}</Text><IconButton icon={groupMode ? "close" : "group-add"} label={groupMode ? "إلغاء إنشاء المجموعة" : "إنشاء مجموعة"} onPress={() => { setGroupMode((value) => !value); setSelected([]); }} color={nexaColors.blue} /></View>
       {groupMode ? <View style={styles.groupIntro}><Text style={styles.introTitle}>أنشئ مساحة لفريقك</Text><Text style={styles.introText}>اختر اسمًا واضحًا ثم أضف عضوًا واحدًا على الأقل.</Text><TextInput value={groupTitle} onChangeText={setGroupTitle} placeholder="اسم المجموعة" placeholderTextColor="#94A3B8" style={styles.groupInput} textAlign="right" maxLength={80} /></View> : null}
       <View style={styles.searchWrap}><MaterialIcons name="search" size={20} color={nexaColors.slate} /><TextInput value={query} onChangeText={setQuery} placeholder="ابحث بالاسم أو @username" placeholderTextColor="#94A3B8" style={styles.search} textAlign="right" returnKeyType="search" /></View>
-      <Text style={styles.section}>{groupMode ? `حدد الأعضاء (${selected.length})` : "جهات اتصال Nexa"}</Text>
+      <Text style={styles.section}>{groupMode ? `حدد الأعضاء (${selected.length})` : "ابحث عن مستخدم Nexa"}</Text>
       <FlatList data={filtered} keyExtractor={(item) => item.id} contentContainerStyle={styles.list} renderItem={({ item }) => {
         const selectedItem = selected.includes(item.id);
-        return <Pressable onPress={() => groupMode ? toggleContact(item.id) : openDirect(item.id)} style={({ pressed }) => [styles.contact, pressed && styles.pressed]} accessibilityRole="button" accessibilityLabel={groupMode ? `تحديد ${item.name}` : `بدء محادثة مع ${item.name}`}><Avatar name={item.name} color={item.avatarColor} online={item.presence === "online"} /><View style={styles.contactText}><Text style={styles.contactName}>{item.name}</Text><Text style={styles.username}>@{item.username}</Text></View>{groupMode ? <View style={[styles.selection, selectedItem && styles.selected]}>{selectedItem ? <MaterialIcons name="check" size={18} color="#FFFFFF" /> : null}</View> : <MaterialIcons name="chevron-left" size={25} color="#94A3B8" />}</Pressable>;
+        return <Pressable onPress={() => { if (groupMode) toggleContact(item.id); else void openDirect(item.id); }} style={({ pressed }) => [styles.contact, pressed && styles.pressed]} accessibilityRole="button" accessibilityLabel={groupMode ? `تحديد ${item.name}` : `بدء محادثة مع ${item.name}`}><Avatar name={item.name} color={item.avatarColor} online={item.presence === "online"} /><View style={styles.contactText}><Text style={styles.contactName}>{item.name}</Text><Text style={styles.username}>@{item.username}</Text></View>{groupMode ? <View style={[styles.selection, selectedItem && styles.selected]}>{selectedItem ? <MaterialIcons name="check" size={18} color="#FFFFFF" /> : null}</View> : <MaterialIcons name="chevron-left" size={25} color="#94A3B8" />}</Pressable>;
       }} />
-      {groupMode ? <Pressable onPress={create} disabled={groupTitle.trim().length < 2 || !selected.length} style={({ pressed }) => [styles.create, (groupTitle.trim().length < 2 || !selected.length) && styles.createDisabled, pressed && styles.pressed]} accessibilityRole="button" accessibilityLabel="إنشاء المجموعة"><Text style={styles.createText}>إنشاء المجموعة</Text><MaterialIcons name="arrow-back" size={20} color="#FFFFFF" /></Pressable> : null}
+      {groupMode ? <Pressable onPress={() => void create()} disabled={groupTitle.trim().length < 2 || !selected.length} style={({ pressed }) => [styles.create, (groupTitle.trim().length < 2 || !selected.length) && styles.createDisabled, pressed && styles.pressed]} accessibilityRole="button" accessibilityLabel="إنشاء المجموعة"><Text style={styles.createText}>إنشاء المجموعة</Text><MaterialIcons name="arrow-back" size={20} color="#FFFFFF" /></Pressable> : null}
     </ScreenContainer>
   );
 }

@@ -1,4 +1,6 @@
 import {
+  boolean,
+  foreignKey,
   index,
   int,
   mysqlEnum,
@@ -25,6 +27,9 @@ export const users = mysqlTable("users", {
   avatarUrl: text("avatarUrl"),
   bio: varchar("bio", { length: 280 }),
   availability: mysqlEnum("availability", ["online", "away", "offline"]).default("offline").notNull(),
+  readReceipts: boolean("readReceipts").default(true).notNull(),
+  lastSeenVisibility: mysqlEnum("lastSeenVisibility", ["everyone", "contacts", "nobody"]).default("contacts").notNull(),
+  profilePhotoVisibility: mysqlEnum("profilePhotoVisibility", ["everyone", "contacts", "nobody"]).default("everyone").notNull(),
   lastSeenAt: timestamp("lastSeenAt"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
@@ -63,6 +68,7 @@ export const messages = mysqlTable("messages", {
   senderId: int("senderId").notNull().references(() => users.id, { onDelete: "cascade" }),
   type: mysqlEnum("type", ["text", "image", "video", "file", "audio", "system"]).default("text").notNull(),
   content: text("content").notNull(),
+  encryptionScheme: mysqlEnum("encryptionScheme", ["none", "nexa_box_v1"]).default("none").notNull(),
   replyToId: int("replyToId"),
   forwardedFromMessageId: int("forwardedFromMessageId"),
   editedAt: timestamp("editedAt"),
@@ -72,6 +78,36 @@ export const messages = mysqlTable("messages", {
 }, (table) => [
   index("messages_conversation_created_idx").on(table.conversationId, table.createdAt),
   index("messages_sender_idx").on(table.senderId),
+]);
+
+/** Public device identities only; private keys remain on the device. */
+export const deviceKeys = mysqlTable("device_keys", {
+  deviceId: varchar("deviceId", { length: 64 }).primaryKey(),
+  userId: int("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  identityPublicKey: varchar("identityPublicKey", { length: 128 }).notNull(),
+  protocolVersion: varchar("protocolVersion", { length: 32 }).default("nexa-box-v1").notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  lastSeenAt: timestamp("lastSeenAt").defaultNow().notNull(),
+  revokedAt: timestamp("revokedAt"),
+}, (table) => [
+  index("device_keys_user_idx").on(table.userId),
+]);
+
+/** One ciphertext is routed to every receiving device, never a plaintext body. */
+export const encryptedMessageEnvelopes = mysqlTable("encrypted_message_envelopes", {
+  id: int("id").autoincrement().primaryKey(),
+  messageId: int("messageId").notNull().references(() => messages.id, { onDelete: "cascade" }),
+  recipientDeviceId: varchar("recipientDeviceId", { length: 64 }).notNull(),
+  senderDeviceId: varchar("senderDeviceId", { length: 64 }).notNull(),
+  senderPublicKey: varchar("senderPublicKey", { length: 128 }).notNull(),
+  nonce: varchar("nonce", { length: 128 }).notNull(),
+  ciphertext: text("ciphertext").notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("encrypted_envelope_unique").on(table.messageId, table.recipientDeviceId),
+  index("encrypted_envelope_recipient_idx").on(table.recipientDeviceId),
+  foreignKey({ name: "eme_recipient_device_fk", columns: [table.recipientDeviceId], foreignColumns: [deviceKeys.deviceId] }).onDelete("cascade"),
+  foreignKey({ name: "eme_sender_device_fk", columns: [table.senderDeviceId], foreignColumns: [deviceKeys.deviceId] }).onDelete("cascade"),
 ]);
 
 export const attachments = mysqlTable("attachments", {
@@ -119,3 +155,5 @@ export type ConversationMember = typeof conversationMembers.$inferSelect;
 export type Message = typeof messages.$inferSelect;
 export type Attachment = typeof attachments.$inferSelect;
 export type MessageReceipt = typeof messageReceipts.$inferSelect;
+export type DeviceKey = typeof deviceKeys.$inferSelect;
+export type EncryptedMessageEnvelope = typeof encryptedMessageEnvelopes.$inferSelect;

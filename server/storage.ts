@@ -71,6 +71,19 @@ export async function storagePut(
   return { key, url: `/manus-storage/${key}` };
 }
 
+/** Returns a short-lived upload URL for bytes encrypted locally on the client. */
+export async function storageCreateEncryptedUpload(relKey: string): Promise<{ key: string; url: string; uploadUrl: string }> {
+  const { forgeUrl, forgeKey } = getForgeConfig();
+  const key = appendHashSuffix(normalizeKey(relKey));
+  const presignUrl = new URL("v1/storage/presign/put", forgeUrl + "/");
+  presignUrl.searchParams.set("path", key);
+  const response = await fetch(presignUrl, { headers: { Authorization: `Bearer ${forgeKey}` } });
+  if (!response.ok) throw new Error(`Storage presign failed (${response.status})`);
+  const { url: uploadUrl } = await response.json() as { url: string };
+  if (!uploadUrl) throw new Error("Forge returned empty presigned upload URL");
+  return { key, uploadUrl, url: `/manus-storage/${key}` };
+}
+
 export async function storageGet(relKey: string): Promise<{ key: string; url: string }> {
   const key = normalizeKey(relKey);
   return { key, url: `/manus-storage/${key}` };
