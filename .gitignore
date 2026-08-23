@@ -30,8 +30,11 @@ yarn-error.*
 .DS_Store
 *.pem
 
-# local env files
-.env*.local
+# local environment and secret files
+.env
+.env.*
+!.env.example
+!.env.template
 
 # typescript
 *.tsbuildinfo
@@ -60,6 +63,9 @@ Thumbs.db
 *.tgz
 *.tar.gz
 .cache/
+desktop/node_modules/
+desktop/renderer/
+desktop/release/
 
 # Webdev artifacts (checkpoint zips, migrations, etc.)
 .webdev/
